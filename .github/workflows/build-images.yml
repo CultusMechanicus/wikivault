@@ -57,29 +57,41 @@ jobs:
           truncate -s 8G "$OUT_IMG"
           echo ", +" | sfdisk -N 3 --no-reread "$OUT_IMG"
 
-          # Read exact sector offsets for p1 (EFI), p2 (boot), and p3 (root)
-          P1_START=$(sfdisk -d "$OUT_IMG" | awk '/1 :/ {gsub(/,/,""); print $4}')
-          P2_START=$(sfdisk -d "$OUT_IMG" | awk '/2 :/ {gsub(/,/,""); print $4}')
-          P3_START=$(sfdisk -d "$OUT_IMG" | awk '/3 :/ {gsub(/,/,""); print $4}')
+          # Read exact start sector and sector size for p1 (EFI), p2 (boot), and p3 (root)
+          read -r P1_START P1_SIZE <<EOF
+          $(sfdisk -d "$OUT_IMG" | awk '/1 :/ {gsub(/,/,""); print $4, $6}')
+          EOF
+          read -r P2_START P2_SIZE <<EOF
+          $(sfdisk -d "$OUT_IMG" | awk '/2 :/ {gsub(/,/,""); print $4, $6}')
+          EOF
+          read -r P3_START P3_SIZE <<EOF
+          $(sfdisk -d "$OUT_IMG" | awk '/3 :/ {gsub(/,/,""); print $4, $6}')
+          EOF
+
+          mkdir -p /mnt/efi /mnt/boot
 
           # 1. Trigger Ignition firstboot on p1 (EFI FAT partition)
-          mkdir -p /mnt/efi /mnt/boot
-          mount -o loop,offset=$((P1_START * 512)) "$OUT_IMG" /mnt/efi
+          EFI_LOOP=$(losetup --find --show --offset=$((P1_START * 512)) --sizelimit=$((P1_SIZE * 512)) "$OUT_IMG")
+          mount "$EFI_LOOP" /mnt/efi
           touch /mnt/efi/ignition.firstboot
           umount /mnt/efi
+          losetup -d "$EFI_LOOP"
 
           # 2. Inject kiwix.ign into p2 (boot partition)
-          mount -o loop,offset=$((P2_START * 512)) "$OUT_IMG" /mnt/boot
+          BOOT_LOOP=$(losetup --find --show --offset=$((P2_START * 512)) --sizelimit=$((P2_SIZE * 512)) "$OUT_IMG")
+          mount "$BOOT_LOOP" /mnt/boot
           mkdir -p /mnt/boot/ignition
           cp kiwix.ign /mnt/boot/ignition/config.ign
           umount /mnt/boot
+          losetup -d "$BOOT_LOOP"
 
-          # 3. Resize ext4 filesystem on p3 (root partition) via offset loop device
-          ROOT_LOOP=$(losetup --find --show --offset=$((P3_START * 512)) "$OUT_IMG")
+          # 3. Resize ext4 filesystem on p3 (root partition)
+          ROOT_LOOP=$(losetup --find --show --offset=$((P3_START * 512)) --sizelimit=$((P3_SIZE * 512)) "$OUT_IMG")
           e2fsck -fy "$ROOT_LOOP"
           resize2fs "$ROOT_LOOP"
           losetup -d "$ROOT_LOOP"
           sync
+
 
       - name: Compress image and generate SHA256
         run: |
