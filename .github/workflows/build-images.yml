@@ -37,14 +37,14 @@ jobs:
       - name: Resolve latest Fedora IoT aarch64 raw image URL
         id: fetch_url
         run: |
-          BASE="https://fedoraproject.org/releases.json"
-          FILE="releases.json"
-          IMAGE_URL=$(curl -fsSL "${BASE}/${FILE}" \
-            | jq -r '[.[] | select(.variant=="IoT" and .arch=="aarch64" and (.link | endswith(".raw.xz")))] | sort_by(.version | tonumber) | last | .link')
+          RELEASES_URL="https://fedoraproject.org/releases.json"
+          IMAGE_URL=$(curl -fsSL "$RELEASES_URL" \
+            | jq -r '[.[] | select(.variant=="IoT" and .arch=="aarch64" and (.version | test("^[0-9]+$")) and (.link | endswith(".raw.xz")))] | sort_by(.version | tonumber) | last | .link')
           test -n "$IMAGE_URL" && [ "$IMAGE_URL" != "null" ] || (echo "Failed to resolve Fedora IoT image URL" && exit 1)
           echo "Resolved URL: $IMAGE_URL"
           echo "image_url=$IMAGE_URL" >> "$GITHUB_OUTPUT"
           echo "base_name=$(basename "$IMAGE_URL" .raw.xz)" >> "$GITHUB_OUTPUT"
+
 
       - name: Download and provision Fedora IoT image
         run: |
