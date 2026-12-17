@@ -1,0 +1,210 @@
+variant: fcos
+version: 1.5.0
+passwd:
+  users:
+    - name: kiwix
+      groups:
+        - wheel
+      # Generate with: openssl passwd -6 -salt kiwixpublic kiwix
+      password_hash: "$6$kiwixpublic$ujnVyeNiLdNpAbLfqNmlB1t9q0ESoQq1XEmguvKfG7ICQEMr6Mzvn4pSqJpOMnwz4inv7Sgm8jNhXKEOHiQJf0"
+
+storage:
+  directories:
+    - path: /var/lib/kiwix/zim
+      mode: 0755
+    - path: /etc/kiwix-portal
+      mode: 0755
+
+  files:
+    # 0a. Set hostname to 'kiwix' so Avahi advertises http://kiwix.local on LAN
+    - path: /etc/hostname
+      mode: 0644
+      contents:
+        inline: |
+          kiwix
+
+    # 0b. Enable SSH password authentication for initial setup
+    - path: /etc/ssh/sshd_config.d/99-password-auth.conf
+      mode: 0644
+      contents:
+        inline: |
+          PasswordAuthentication yes
+
+    # 0c. Tune USB write buffering to prevent HID/bus stalls on Pi 3B+
+    - path: /etc/sysctl.d/99-usb-io.conf
+      mode: 0644
+      contents:
+        inline: |
+          vm.dirty_background_bytes = 16777216
+          vm.dirty_bytes = 67108864
+
+    # 1. Open Wi-Fi Access Point (NetworkManager shared mode on wlan0)
+    - path: /etc/NetworkManager/system-connections/kiwix-ap.nmconnection
+      mode: 0600
+      contents:
+        inline: |
+          [connection]
+          id=kiwix-ap
+          type=wifi
+          interface-name=wlan0
+          autoconnect=true
+
+          [wifi]
+          mode=ap
+          band=bg
+          ssid=Kiwix-Offline
+
+          [ipv4]
+          method=shared
+
+          [ipv6]
+          method=ignore
+
+    # 2a. Local domain for Kiwix on the Wi-Fi AP
+    - path: /etc/NetworkManager/dnsmasq-shared.d/local-domain.conf
+      mode: 0644
+      contents:
+        inline: |
+          address=/kiwix.lan/10.42.0.1
+
+    # 2b. Captive Portal DNS Wildcard
+    - path: /etc/NetworkManager/dnsmasq-shared.d/captive.conf
+      mode: 0644
+      contents:
+        inline: |
+          address=/#/10.42.0.1
+
+    # 3. Modular local files embedded via Butane --files-dir=.
+    - path: /etc/kiwix-portal/Caddyfile
+      mode: 0644
+      contents:
+        local: files/Caddyfile
+
+    - path: /etc/kiwix-portal/zim-sources.txt
+      mode: 0644
+      contents:
+        local: files/zim-sources.txt
+
+    - path: /usr/local/bin/update-kiwix-zims.sh
+      mode: 0755
+      contents:
+        local: files/update-kiwix-zims.sh
+
+    # 4. Kiwix-Serve Podman Quadlet
+    - path: /etc/containers/systemd/kiwix.container
+      mode: 0644
+      contents:
+        inline: |
+          [Unit]
+          Description=Kiwix Offline Server
+          After=network-online.target var-lib-kiwix-zim.mount kiwix-firstboot.service
+          Wants=var-lib-kiwix-zim.mount
+
+          [Container]
+          Image=ghcr.io/kiwix/kiwix-serve:latest
+          Volume=/var/lib/kiwix/zim:/data:ro,Z
+          PublishPort=127.0.0.1:8080:8080
+          Exec=--library --monitorLibrary --nodatealiases --threads=2 /data/library.xml
+
+          [Service]
+          Restart=always
+
+          [Install]
+          WantedBy=multi-user.target
+
+    # 5. Caddy Reverse Proxy & Captive Portal Redirector
+    - path: /etc/containers/systemd/captive.container
+      mode: 0644
+      contents:
+        inline: |
+          [Unit]
+          Description=Kiwix Local Domain & Captive Portal Proxy
+          After=network-online.target kiwix.service
+
+          [Container]
+          Image=docker.io/library/caddy:alpine
+          Network=host
+          Volume=/etc/kiwix-portal/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+
+          [Service]
+          Restart=always
+
+          [Install]
+          WantedBy=multi-user.target
+
+systemd:
+  units:
+    # 1. Mount external USB drive labeled KIWIX-DATA
+    - name: var-lib-kiwix-zim.mount
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Mount External USB Drive for Kiwix ZIMs
+        Before=kiwix-firstboot.service kiwix.service kiwix-zim-update.service
+
+        [Mount]
+        What=/dev/disk/by-label/KIWIX-DATA
+        Where=/var/lib/kiwix/zim
+        Type=ext4
+        Options=defaults,noatime,nofail,x-systemd.device-timeout=10s
+
+        [Install]
+        WantedBy=multi-user.target
+
+    # 2. First-boot setup: install dnsmasq/avahi live, isolate AP forwarding, open port 80 & seed XML
+    - name: kiwix-firstboot.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Configure Packages, Firewall, Library XML, and SELinux Contexts for Kiwix
+        After=network-online.target firewalld.service var-lib-kiwix-zim.mount
+        Wants=network-online.target
+        Before=kiwix.service
+        ConditionPathExists=!/var/lib/.kiwix-provisioned
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/rpm-ostree install --idempotent --apply-live -y dnsmasq avahi nss-mdns
+        ExecStart=/usr/bin/systemctl enable --now avahi-daemon
+        ExecStart=/usr/bin/systemctl restart NetworkManager
+        ExecStart=/usr/bin/chage -d 0 kiwix
+        ExecStart=/usr/bin/firewall-cmd --zone=nm-shared --remove-forward --permanent
+        ExecStart=/usr/bin/firewall-cmd --zone=nm-shared --add-port=80/tcp --permanent
+        ExecStart=/usr/bin/firewall-cmd --add-port=80/tcp --permanent
+        ExecStart=/usr/bin/firewall-cmd --reload
+        ExecStart=/bin/sh -c '[ -f /var/lib/kiwix/zim/library.xml ] || printf "<library version=\"20110515\"></library>\n" > /var/lib/kiwix/zim/library.xml'
+        ExecStart=/usr/sbin/restorecon -Rv /etc/NetworkManager /etc/containers/systemd /var/lib/kiwix /etc/kiwix-portal
+        ExecStart=/usr/bin/touch /var/lib/.kiwix-provisioned
+
+        [Install]
+        WantedBy=multi-user.target
+
+    # 3. ZIM Updater Oneshot Service
+    - name: kiwix-zim-update.service
+      contents: |
+        [Unit]
+        Description=Update Kiwix ZIM Archives
+        After=network-online.target var-lib-kiwix-zim.mount
+        Wants=network-online.target
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/bin/update-kiwix-zims.sh
+        Nice=19
+        IOSchedulingClass=idle
+
+    # 4. Weekly ZIM Updater Timer
+    - name: kiwix-zim-update.timer
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Weekly Kiwix ZIM Archive Update Check
+
+        [Timer]
+        OnCalendar=Sun *-*-* 03:00:00
+        RandomizedDelaySec=15m
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target

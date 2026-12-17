@@ -1,0 +1,9 @@
+http://kiwix.lan, http://kiwix.local {
+    reverse_proxy 127.0.0.1:8080
+}
+
+:80 {
+    @ap_client remote_ip 10.42.0.0/24
+    redir @ap_client http://kiwix.lan 302
+    reverse_proxy 127.0.0.1:8080
+}

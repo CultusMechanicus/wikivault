@@ -1,0 +1,13 @@
+# Format: <directory-on-mirror>|<filename-prefix>
+# Browse available archives at https://kiwix.org
+
+# --- Compact Starter Pack (~15 GB total, great for 32GB-64GB USB drives) ---
+wikipedia|wikipedia_en_all_mini_
+wikipedia|wikipedia_en_medicine_maxi_
+wikivoyage|wikivoyage_en_all_maxi_
+ifixit|ifixit_en_all_
+
+# --- Full Illustrated Upgrades (for 256GB+ USB drives) ---
+# Comment out wikipedia_en_all_mini_ and wikihow_en_nopic_ above before enabling these:
+# wikipedia|wikipedia_en_all_maxi_
+# wiktionary|wiktionary_en_all_maxi_

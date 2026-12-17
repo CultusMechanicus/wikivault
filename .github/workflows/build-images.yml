@@ -1,0 +1,143 @@
+name: Build Public Fedora IoT Kiwix Images
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'kiwix.bu'
+      - 'files/**'
+      - '.github/workflows/build-image.yml'
+  schedule:
+    - cron: '0 4 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    container:
+      image: quay.io/fedora/fedora:latest
+    outputs:
+      image_url: ${{ steps.fetch_url.outputs.image_url }}
+      base_name: ${{ steps.fetch_url.outputs.base_name }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Butane & Ignition validator
+        run: dnf install -y butane ignition-validate curl jq
+
+      - name: Transpile & validate Butane config
+        run: |
+          butane --pretty --strict --files-dir=. < kiwix.bu > kiwix.ign
+          ignition-validate kiwix.ign
+
+      - name: Resolve latest Fedora IoT aarch64 raw image URL
+        id: fetch_url
+        run: |
+          IMAGE_URL=$(curl -fsSL https://fedoraproject.org \
+            | jq -r '[.[] | select(.variant=="IoT" and .arch=="aarch64" and (.link | endswith(".raw.xz")))] | sort_by(.version) | last | .link')
+          echo "image_url=$IMAGE_URL" >> "$GITHUB_OUTPUT"
+          echo "base_name=$(basename "$IMAGE_URL" .raw.xz)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload validated kiwix.ign artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ignition-config
+          path: kiwix.ign
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    container:
+      image: quay.io/fedora/fedora:latest
+      options: --privileged
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board_name: "Raspberry Pi 3B / 3B+"
+            artifact_slug: "rpi3b-3bplus"
+            installer_target: "rpi3"
+          - board_name: "Raspberry Pi 4"
+            artifact_slug: "rpi4"
+            installer_target: "rpi4"
+          - board_name: "Raspberry Pi 5"
+            artifact_slug: "rpi5"
+            installer_target: "none"
+
+    steps:
+      - name: Install image build tools
+        run: dnf install -y arm-image-installer curl xz util-linux coreutils
+
+      - name: Download kiwix.ign artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ignition-config
+
+      - name: Download Fedora IoT base image
+        run: |
+          curl -fL "${{ needs.prepare.outputs.image_url }}" -o fedora-iot-base.raw.xz
+
+      - name: Build pre-provisioned ${{ matrix.board_name }} image
+        run: |
+          OUT_IMG="kiwix-${{ matrix.artifact_slug }}.raw"
+          truncate -s 8G "$OUT_IMG"
+          LOOP_DEV=$(losetup --find --show --partscan "$OUT_IMG")
+
+          arm-image-installer \
+            --image=fedora-iot-base.raw.xz \
+            --target="${{ matrix.installer_target }}" \
+            --media="$LOOP_DEV" \
+            --ignition=kiwix.ign \
+            --resizefs \
+            -y
+
+          sync
+          losetup -d "$LOOP_DEV"
+          rm -f fedora-iot-base.raw.xz
+
+      - name: Compress image & generate SHA256
+        run: |
+          OUT_IMG="kiwix-${{ matrix.artifact_slug }}.raw"
+          xz -T0 -6 "$OUT_IMG"
+          sha256sum "${OUT_IMG}.xz" > "${OUT_IMG}.xz.sha256"
+
+      - name: Upload board release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.artifact_slug }}
+          path: |
+            kiwix-${{ matrix.artifact_slug }}.raw.xz
+            kiwix-${{ matrix.artifact_slug }}.raw.xz.sha256
+
+  release:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all board artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: "Kiwix Offline Hotspot (v${{ github.run_number }})"
+          body: |
+            Plug-and-play Fedora IoT offline Kiwix hotspot images (built on `${{ needs.prepare.outputs.base_name }}`).
+
+            | Board | Image File |
+            | :--- | :--- |
+            | **Raspberry Pi 3B / 3B+** | `kiwix-rpi3b-3bplus.raw.xz` |
+            | **Raspberry Pi 4** | `kiwix-rpi4.raw.xz` |
+            | **Raspberry Pi 5** | `kiwix-rpi5.raw.xz` |
+
+            See the [README](https://github.com{{ github.repository }}#quick-start) for USB drive formatting, flashing, and first-boot instructions.
+          files: dist/*
