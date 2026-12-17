@@ -88,6 +88,12 @@ jobs:
           OUT_IMG="kiwix-${{ matrix.artifact_slug }}.raw"
           truncate -s 8G "$OUT_IMG"
           LOOP_DEV=$(losetup --find --show --partscan "$OUT_IMG")
+          partprobe "$LOOP_DEV" || true
+
+          # arm-image-installer expects /dev/loop01, /dev/loop02 (no 'p') instead of /dev/loop0p1
+          for part in "${LOOP_DEV}"p*; do
+            ln -sf "$part" "${part/p/}"
+          done
 
           arm-image-installer \
             --image=fedora-iot-base.raw.xz \
@@ -98,6 +104,7 @@ jobs:
             -y
 
           sync
+          rm -f "${LOOP_DEV}"[0-9]*
           losetup -d "$LOOP_DEV"
           rm -f fedora-iot-base.raw.xz
 
