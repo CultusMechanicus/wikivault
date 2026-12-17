@@ -110,7 +110,7 @@ jobs:
             - **Home LAN (`eth0`):** `http://kiwix.local`
             - **USB Data Drive Label:** `KIWIX-DATA` (`ext4`)
 
-            See the [README](https://github.com/{{ github.repository }}#quick-start) for setup instructions.
+            See the [README](https://github.com/${{ github.repository }}#quick-start) for setup instructions.
           files: |
             kiwix-rpi-aarch64.raw.xz
             kiwix-rpi-aarch64.raw.xz.sha256
