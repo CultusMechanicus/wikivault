@@ -7,7 +7,7 @@ on:
     paths:
       - 'kiwix.bu'
       - 'files/**'
-      - '.github/workflows/build-image.yml'
+      - '.github/workflows/build-images.yml'
   schedule:
     - cron: '0 4 1 * *'
   workflow_dispatch:
@@ -37,7 +37,7 @@ jobs:
       - name: Resolve latest Fedora IoT aarch64 raw image URL
         id: fetch_url
         run: |
-          BASE="https://fedoraproject.org"
+          BASE="https://fedoraproject.org/releases.json"
           FILE="releases.json"
           IMAGE_URL=$(curl -fsSL "${BASE}/${FILE}" \
             | jq -r '[.[] | select(.variant=="IoT" and .arch=="aarch64" and (.link | endswith(".raw.xz")))] | sort_by(.version | tonumber) | last | .link')
