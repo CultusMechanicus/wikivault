@@ -165,16 +165,15 @@ systemd:
         [Service]
         Type=oneshot
         RemainAfterExit=yes
-        ExecStart=/usr/bin/rpm-ostree install --idempotent --apply-live -y dnsmasq avahi nss-mdns
-        ExecStart=/usr/bin/systemctl enable --now avahi-daemon
-        ExecStart=/usr/bin/systemctl restart NetworkManager
         ExecStart=/usr/bin/firewall-cmd --zone=nm-shared --remove-forward --permanent
         ExecStart=/usr/bin/firewall-cmd --zone=nm-shared --add-port=80/tcp --permanent
         ExecStart=/usr/bin/firewall-cmd --add-port=80/tcp --permanent
         ExecStart=/usr/bin/firewall-cmd --reload
         ExecStart=/bin/sh -c '[ -f /var/lib/kiwix/zim/library.xml ] || printf "<library version=\"20110515\"></library>\n" > /var/lib/kiwix/zim/library.xml'
         ExecStart=/usr/sbin/restorecon -Rv /etc/NetworkManager /etc/containers/systemd /var/lib/kiwix /etc/kiwix-portal
+        ExecStart=/usr/bin/rpm-ostree install --idempotent -y dnsmasq avahi nss-mdns
         ExecStart=/usr/bin/touch /var/lib/.kiwix-provisioned
+        ExecStart=/usr/bin/systemctl reboot
 
         [Install]
         WantedBy=multi-user.target
