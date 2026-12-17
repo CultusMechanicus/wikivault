@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install build tools
-        run: dnf install -y butane ignition-validate curl jq xz util-linux coreutils e2fsprogs dosfstools
+        run: dnf install -y butane ignition-validate curl jq xz util-linux coreutils
 
       - name: Transpile and validate Butane config
         run: |
@@ -45,7 +45,6 @@ jobs:
           echo "image_url=$IMAGE_URL" >> "$GITHUB_OUTPUT"
           echo "base_name=$(basename "$IMAGE_URL" .raw.xz)" >> "$GITHUB_OUTPUT"
 
-
       - name: Download and provision Fedora IoT image
         run: |
           curl -fL "${{ steps.fetch_url.outputs.image_url }}" -o fedora-iot-base.raw.xz
@@ -53,19 +52,12 @@ jobs:
           xz -dkc fedora-iot-base.raw.xz > "$OUT_IMG"
           rm -f fedora-iot-base.raw.xz
 
-          # Expand image to 8GB and grow partition 3 (root)
-          truncate -s 8G "$OUT_IMG"
-          echo ", +" | sfdisk -N 3 --no-reread "$OUT_IMG"
-
-          # Read exact start sector and sector size for p1 (EFI), p2 (boot), and p3 (root)
+          # Read exact start sector and sector size for p1 (EFI) and p2 (boot)
           read -r P1_START P1_SIZE <<EOF
           $(sfdisk -d "$OUT_IMG" | awk '/1 :/ {gsub(/,/,""); print $4, $6}')
           EOF
           read -r P2_START P2_SIZE <<EOF
           $(sfdisk -d "$OUT_IMG" | awk '/2 :/ {gsub(/,/,""); print $4, $6}')
-          EOF
-          read -r P3_START P3_SIZE <<EOF
-          $(sfdisk -d "$OUT_IMG" | awk '/3 :/ {gsub(/,/,""); print $4, $6}')
           EOF
 
           mkdir -p /mnt/efi /mnt/boot
@@ -84,14 +76,7 @@ jobs:
           cp kiwix.ign /mnt/boot/ignition/config.ign
           umount /mnt/boot
           losetup -d "$BOOT_LOOP"
-
-          # 3. Resize ext4 filesystem on p3 (root partition)
-          ROOT_LOOP=$(losetup --find --show --offset=$((P3_START * 512)) --sizelimit=$((P3_SIZE * 512)) "$OUT_IMG")
-          e2fsck -fy "$ROOT_LOOP"
-          resize2fs "$ROOT_LOOP"
-          losetup -d "$ROOT_LOOP"
           sync
-
 
       - name: Compress image and generate SHA256
         run: |

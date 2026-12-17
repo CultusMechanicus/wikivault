@@ -9,6 +9,21 @@ passwd:
       password_hash: "$6$kiwixpublic$ujnVyeNiLdNpAbLfqNmlB1t9q0ESoQq1XEmguvKfG7ICQEMr6Mzvn4pSqJpOMnwz4inv7Sgm8jNhXKEOHiQJf0"
 
 storage:
+
+  disks:
+    - device: /dev/mmcblk0
+      wipe_table: false
+      partitions:
+        - number: 3
+          size_mib: 0
+          resize: true
+
+  filesystems:
+    - device: /dev/mmcblk0p3
+      format: ext4
+      wipe_filesystem: false
+      with_mount_unit: false
+      
   directories:
     - path: /var/lib/kiwix/zim
       mode: 0755
