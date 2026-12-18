@@ -9,20 +9,6 @@ passwd:
       password_hash: "$6$kiwixpublic$ujnVyeNiLdNpAbLfqNmlB1t9q0ESoQq1XEmguvKfG7ICQEMr6Mzvn4pSqJpOMnwz4inv7Sgm8jNhXKEOHiQJf0"
 
 storage:
-
-  disks:
-    - device: /dev/mmcblk0
-      wipe_table: false
-      partitions:
-        - number: 3
-          size_mib: 0
-          resize: true
-
-  filesystems:
-    - device: /dev/mmcblk0p3
-      format: ext4
-      wipe_filesystem: false
-      with_mount_unit: false
       
   directories:
     - path: /var/lib/kiwix/zim
@@ -180,6 +166,7 @@ systemd:
         [Service]
         Type=oneshot
         RemainAfterExit=yes
+        ExecStart=/bin/sh -c 'echo ", +" | sfdisk -N 3 --no-reread /dev/mmcblk0 && partprobe /dev/mmcblk0 && resize2fs /dev/mmcblk0p3'
         ExecStart=/usr/bin/firewall-cmd --zone=nm-shared --remove-forward --permanent
         ExecStart=/usr/bin/firewall-cmd --zone=nm-shared --add-port=80/tcp --permanent
         ExecStart=/usr/bin/firewall-cmd --add-port=80/tcp --permanent
